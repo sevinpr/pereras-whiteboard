@@ -1,11 +1,18 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getItemDef, getKind, getScene } from "@/lib/scenes";
-import type { Item } from "@/lib/types";
-import { ART } from "./art";
-import { SharedDefs } from "./art/types";
+import type { Item, Surface, Vec3 } from "@/lib/types";
+import { ICONS } from "./icons";
+import { SharedDefs } from "./icons/types";
+
+// WebGL can't render on the server.
+const Scene = dynamic(() => import("./three/Scene"), {
+  ssr: false,
+  loading: () => <div className="scene-loading">Setting up the tree…</div>,
+});
 
 const POLL_MS = 4000;
 const NOTE_MAX = 140;
@@ -20,25 +27,6 @@ type Props = {
 };
 
 type Pending = Map<string, "upsert" | "delete">;
-
-type Drag = {
-  id: string;
-  pointerId: number;
-  sx: number;
-  sy: number;
-  ox: number;
-  oy: number;
-  canDrag: boolean;
-  moved: boolean;
-};
-
-function seedOf(id: string) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h;
-}
-
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 /** Server list wins, except for items we're mid-change on locally. */
 function merge(local: Item[], server: Item[], pending: Pending, dragId: string | null) {
@@ -58,8 +46,7 @@ function merge(local: Item[], server: Item[], pending: Pending, dragId: string |
 export default function Playground({ sceneId, me, players, initialItems, readOnly, hasArchive }: Props) {
   const scene = getScene(sceneId)!;
   const kind = getKind(scene);
-  const art = ART[scene.kind];
-  const { Centrepiece } = art;
+  const icons = ICONS[scene.kind];
 
   const [items, setItems] = useState<Item[]>(initialItems);
   const [selected, setSelected] = useState<string | null>(null);
@@ -68,17 +55,16 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
   const [lit, setLit] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
-  const canvasRef = useRef<HTMLDivElement>(null);
   const itemsRef = useRef(items);
-  const pending = useRef<Pending>(new Map());
-  const drag = useRef<Drag | null>(null);
   itemsRef.current = items;
+  const pending = useRef<Pending>(new Map());
+  const draggingId = useRef<string | null>(null);
 
   const api = `/api/scenes/${sceneId}/items`;
 
   const flash = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2800);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600);
   }, []);
 
   // ---- polling for the other person's changes ----
@@ -91,9 +77,9 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
         if (res.status === 401) return void (window.location.href = "/login");
         if (!res.ok || !alive) return;
         const { items: server } = (await res.json()) as { items: Item[] };
-        if (alive) setItems((prev) => merge(prev, server, pending.current, drag.current?.id ?? null));
+        if (alive) setItems((prev) => merge(prev, server, pending.current, draggingId.current));
       } catch {
-        /* offline — try again next tick */
+        /* offline — next tick */
       }
     };
     const timer = window.setInterval(tick, POLL_MS);
@@ -106,33 +92,35 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
     };
   }, [api]);
 
-  // close popover if its item vanished (e.g. removed elsewhere)
   useEffect(() => {
     if (activeId && !items.some((i) => i.id === activeId)) setActiveId(null);
   }, [items, activeId]);
 
-  const relPoint = (clientX: number, clientY: number) => {
-    const r = canvasRef.current!.getBoundingClientRect();
-    return { x: clamp01((clientX - r.left) / r.width), y: clamp01((clientY - r.top) / r.height), r };
-  };
-
-  // ---- create ----
-  async function place(type: string, x: number, y: number) {
+  // ---- create / update / delete (optimistic) ----
+  async function place(type: string, pos: Vec3, surface: Surface) {
+    setActiveId(null);
     const now = Date.now();
-    const tmp: Item = { id: `tmp-${now}-${Math.random().toString(36).slice(2)}`, type, x, y, by: me, note: "", createdAt: now, updatedAt: now };
+    const tmp: Item = {
+      id: `tmp-${now}-${Math.random().toString(36).slice(2)}`,
+      type,
+      pos,
+      surface,
+      by: me,
+      note: "",
+      createdAt: now,
+      updatedAt: now,
+    };
     pending.current.set(tmp.id, "upsert");
     setItems((p) => [...p, tmp]);
-
     try {
       const res = await fetch(api, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type, x, y }),
+        body: JSON.stringify({ type, pos, surface }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't add that.");
       setItems((p) => p.map((i) => (i.id === tmp.id ? data.item : i)));
-      setActiveId((a) => (a === tmp.id ? data.item.id : a));
     } catch (e) {
       setItems((p) => p.filter((i) => i.id !== tmp.id));
       flash((e as Error).message);
@@ -141,10 +129,9 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
     }
   }
 
-  // ---- update / delete ----
-  async function patch(id: string, body: Partial<Pick<Item, "x" | "y" | "note">>) {
-    const before = itemsRef.current.find((i) => i.id === id);
-    if (!before) return;
+  async function patch(id: string, body: { pos?: Vec3; surface?: Surface; note?: string }, before?: Item) {
+    const prev = before ?? itemsRef.current.find((i) => i.id === id);
+    if (!prev) return;
     pending.current.set(id, "upsert");
     setItems((p) => p.map((i) => (i.id === id ? { ...i, ...body } : i)));
     try {
@@ -157,7 +144,7 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
       if (!res.ok) throw new Error(data.error ?? "Couldn't save that.");
       setItems((p) => p.map((i) => (i.id === id ? data.item : i)));
     } catch (e) {
-      setItems((p) => p.map((i) => (i.id === id ? before : i)));
+      setItems((p) => p.map((i) => (i.id === id ? prev : i)));
       flash((e as Error).message);
     } finally {
       pending.current.delete(id);
@@ -180,45 +167,30 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
     }
   }
 
-  // ---- pointer handling ----
-  function onCanvasClick(e: React.MouseEvent) {
-    if (activeId) return setActiveId(null);
-    if (readOnly) return;
-    if (!selected) return flash("Pick something from the box below first.");
-    const { x, y } = relPoint(e.clientX, e.clientY);
-    place(selected, x, y);
-  }
+  // ---- drag (positions stream from the scene; saved on release) ----
+  const dragStart = useRef<Item | null>(null);
 
-  function onItemPointerDown(e: React.PointerEvent, item: Item) {
-    e.stopPropagation();
-    const canDrag = !readOnly && item.by === me && !item.id.startsWith("tmp-");
-    if (canDrag) e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id: item.id, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, ox: item.x, oy: item.y, canDrag, moved: false };
-  }
-
-  function onItemPointerMove(e: React.PointerEvent) {
-    const d = drag.current;
-    if (!d || !d.canDrag || d.pointerId !== e.pointerId) return;
-    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
-    d.moved = true;
-    const r = canvasRef.current!.getBoundingClientRect();
-    const x = clamp01(d.ox + (e.clientX - d.sx) / r.width);
-    const y = clamp01(d.oy + (e.clientY - d.sy) / r.height);
-    setItems((p) => p.map((i) => (i.id === d.id ? { ...i, x, y } : i)));
-  }
-
-  function onItemPointerUp(e: React.PointerEvent, item: Item) {
-    e.stopPropagation();
-    const d = drag.current;
-    drag.current = null;
-    if (!d || d.id !== item.id) return;
-    if (d.moved) {
-      const cur = itemsRef.current.find((i) => i.id === item.id);
-      if (cur) patch(item.id, { x: cur.x, y: cur.y });
-    } else {
-      setActiveId((a) => (a === item.id ? null : item.id));
-      setNoteDraft(item.note);
+  function onDragMove(id: string, pos: Vec3, surface: Surface) {
+    if (draggingId.current !== id) {
+      draggingId.current = id;
+      dragStart.current = itemsRef.current.find((i) => i.id === id) ?? null;
+      setActiveId(null);
     }
+    setItems((p) => p.map((i) => (i.id === id ? { ...i, pos, surface } : i)));
+  }
+
+  function onDragEnd(id: string) {
+    const cur = itemsRef.current.find((i) => i.id === id);
+    const start = dragStart.current ?? undefined;
+    draggingId.current = null;
+    dragStart.current = null;
+    if (cur) patch(id, { pos: cur.pos, surface: cur.surface }, start);
+  }
+
+  function onTapItem(id: string) {
+    if (activeId === id) return setActiveId(null);
+    setNoteDraft(itemsRef.current.find((i) => i.id === id)?.note ?? "");
+    setActiveId(id);
   }
 
   // ---- derived ----
@@ -227,11 +199,56 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
   const activeDef = active ? getItemDef(scene, active.type) : null;
   const selectedDef = selected ? getItemDef(scene, selected) : null;
 
+  const popover =
+    active && activeDef ? (
+      <div className="popover">
+        <button className="x" onClick={() => setActiveId(null)} aria-label="Close">
+          ×
+        </button>
+        <p className="pop-title">{activeDef.label}</p>
+        <p className="pop-meta">
+          added by <b>{active.by === me ? "you" : active.by}</b>
+          <br />
+          {new Date(active.createdAt).toLocaleString(undefined, {
+            day: "numeric",
+            month: "short",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </p>
+        {active.by === me && !readOnly ? (
+          <>
+            <textarea
+              value={noteDraft}
+              maxLength={NOTE_MAX}
+              placeholder="Leave a little note…"
+              onChange={(e) => setNoteDraft(e.target.value)}
+              rows={2}
+            />
+            <div className="pop-actions">
+              <button className="chip-btn danger" onClick={() => remove(active.id)}>
+                Remove
+              </button>
+              <button
+                className="chip-btn on"
+                disabled={noteDraft.trim() === active.note}
+                onClick={() => patch(active.id, { note: noteDraft })}
+              >
+                Save note
+              </button>
+            </div>
+          </>
+        ) : (
+          active.note && <p className="pop-note">&ldquo;{active.note}&rdquo;</p>
+        )}
+      </div>
+    ) : null;
+
   const style = {
-    "--bg": art.theme.bg,
-    "--panel": art.theme.panel,
-    "--accent": art.theme.accent,
-    "--accent-ink": art.theme.accentInk,
+    "--bg": icons.theme.bg,
+    "--panel": icons.theme.panel,
+    "--accent": icons.theme.accent,
+    "--accent-ink": icons.theme.accentInk,
   } as React.CSSProperties;
 
   return (
@@ -258,97 +275,34 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
         </button>
         <span className="hint">
           {readOnly
-            ? "This season is over — view only."
+            ? "This season is over, so it's view only. Drag to look around."
             : selectedDef
-              ? `Tap ${kind.hint} to add a ${selectedDef.label.toLowerCase()}.`
-              : "Pick something below, then tap to place it. Drag your own things to move them."}
+              ? `Tap ${selectedDef.surfaces.includes("tree") ? "the tree" : "the snow"} to add a ${selectedDef.label.toLowerCase()}.`
+              : "Drag to spin the tree. Pick a decoration below, then tap to place it."}
         </span>
       </div>
 
-      <div
-        ref={canvasRef}
-        className={`canvas ${selected && !readOnly ? "placing" : ""} ${lit ? "lit" : ""}`}
-        onClick={onCanvasClick}
-      >
-        <Centrepiece lit={lit} />
-
-        {items.map((item) => {
-          const def = getItemDef(scene, item.type);
-          const Art = art.items[item.type];
-          if (!def || !Art) return null;
-          const mine = item.by === me;
-          return (
-            <div
-              key={item.id}
-              className={`item ${mine && !readOnly ? "mine" : ""} ${item.id === activeId ? "active" : ""} ${item.id.startsWith("tmp-") ? "saving" : ""}`}
-              style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${def.size}%` }}
-              onPointerDown={(e) => onItemPointerDown(e, item)}
-              onPointerMove={onItemPointerMove}
-              onPointerUp={(e) => onItemPointerUp(e, item)}
-              onPointerCancel={() => (drag.current = null)}
-              onClick={(e) => e.stopPropagation()}
-              title={`${def.label} · ${item.by}`}
-            >
-              <Art lit={lit} seed={seedOf(item.id)} />
-              {item.note && <span className="note-dot" aria-hidden />}
-            </div>
-          );
-        })}
-
-        {active && activeDef && (
-          <div
-            className="popover"
-            style={{
-              left: `${Math.min(80, Math.max(20, active.x * 100))}%`,
-              ...(active.y > 0.55
-                ? { bottom: `calc(${(1 - active.y) * 100}% + 26px)` }
-                : { top: `calc(${active.y * 100}% + 26px)` }),
-            }}
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <button className="x" onClick={() => setActiveId(null)} aria-label="Close">
-              ×
-            </button>
-            <p className="pop-title">{activeDef.label}</p>
-            <p className="pop-meta">
-              added by <b>{active.by === me ? "you" : active.by}</b>
-              <br />
-              {new Date(active.createdAt).toLocaleString(undefined, {
-                day: "numeric",
-                month: "short",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </p>
-
-            {active.by === me && !readOnly ? (
-              <>
-                <textarea
-                  value={noteDraft}
-                  maxLength={NOTE_MAX}
-                  placeholder="Leave a little note…"
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  rows={2}
-                />
-                <div className="pop-actions">
-                  <button className="chip-btn danger" onClick={() => remove(active.id)}>
-                    Remove
-                  </button>
-                  <button
-                    className="chip-btn on"
-                    disabled={noteDraft.trim() === active.note}
-                    onClick={() => patch(active.id, { note: noteDraft })}
-                  >
-                    Save note
-                  </button>
-                </div>
-              </>
-            ) : (
-              active.note && <p className="pop-note">&ldquo;{active.note}&rdquo;</p>
-            )}
-          </div>
-        )}
+      <div className="canvas">
+        <Scene
+          items={items}
+          defs={kind.items}
+          me={me}
+          readOnly={readOnly}
+          selected={selected}
+          lit={lit}
+          activeId={activeId}
+          popover={popover}
+          onPlace={place}
+          onTapItem={onTapItem}
+          onDragMove={onDragMove}
+          onDragEnd={onDragEnd}
+          onEmptyTap={() => setActiveId(null)}
+          onSurfaceTap={() => {
+            if (activeId) setActiveId(null);
+            else if (!readOnly) flash("Pick a decoration from the box below first.");
+          }}
+          onBadSpot={flash}
+        />
       </div>
 
       <nav className="links">
@@ -367,7 +321,7 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
       {!readOnly && (
         <div className="palette" role="toolbar" aria-label="Decorations">
           {kind.items.map((def) => {
-            const Art = art.items[def.type];
+            const Icon = icons.items[def.type];
             return (
               <button
                 key={def.type}
@@ -376,7 +330,7 @@ export default function Playground({ sceneId, me, players, initialItems, readOnl
                 aria-pressed={selected === def.type}
               >
                 <span className="swatch">
-                  <Art lit={lit} seed={3} />
+                  <Icon lit={lit} seed={3} />
                 </span>
                 <span className="label">{def.label}</span>
               </button>

@@ -2,15 +2,14 @@ import type { JSX } from "react";
 
 export type ItemArt = (p: { lit: boolean; seed: number }) => JSX.Element;
 
-export type KindArt = {
-  Centrepiece: (p: { lit: boolean }) => JSX.Element;
+export type KindIcons = {
   items: Record<string, ItemArt>;
   theme: { bg: string; panel: string; accent: string; accentInk: string };
 };
 
 export const INK = "#2b2118";
 
-/** Defs shared by every SVG on the page: a hand-drawn wobble and a soft glow. */
+/** Defs shared by every icon SVG on the page: a hand-drawn wobble and a soft glow. */
 export function SharedDefs() {
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>

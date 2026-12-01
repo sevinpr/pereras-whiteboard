@@ -20,7 +20,8 @@ function ensureStore() {
   }
 }
 
-const key = (sceneId: string) => `pw:scene:${sceneId}:items`;
+// v2 = 3D positions. (v1 2D items from the first version are simply ignored.)
+const key = (sceneId: string) => `pw:v2:scene:${sceneId}:items`;
 
 function memScene(sceneId: string) {
   let m = mem.get(sceneId);

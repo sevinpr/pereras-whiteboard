@@ -4,7 +4,7 @@ import { currentPlayer } from "@/lib/auth";
 import { getActiveScene, getItemDef, getScene, isStarted } from "@/lib/scenes";
 import { countItems, listItems, putItem } from "@/lib/store";
 import type { Item } from "@/lib/types";
-import { clamp01, cleanNote, MAX_ITEMS_PER_SCENE } from "@/lib/validate";
+import { cleanNote, cleanPos, cleanSurface, MAX_ITEMS_PER_SCENE } from "@/lib/validate";
 
 type Ctx = { params: Promise<{ sceneId: string }> };
 
@@ -28,8 +28,12 @@ export async function POST(req: Request, ctx: Ctx) {
   }
 
   const body = await req.json().catch(() => ({}));
-  if (typeof body.type !== "string" || !getItemDef(scene, body.type)) {
-    return NextResponse.json({ error: "Unknown item" }, { status: 400 });
+  const def = typeof body.type === "string" ? getItemDef(scene, body.type) : undefined;
+  if (!def) return NextResponse.json({ error: "Unknown item" }, { status: 400 });
+  const pos = cleanPos(body.pos);
+  const surface = cleanSurface(body.surface);
+  if (!pos || !surface || !def.surfaces.includes(surface)) {
+    return NextResponse.json({ error: `A ${def.label.toLowerCase()} can't go there.` }, { status: 400 });
   }
   if ((await countItems(sceneId)) >= MAX_ITEMS_PER_SCENE) {
     return NextResponse.json({ error: "The scene is full!" }, { status: 409 });
@@ -38,9 +42,9 @@ export async function POST(req: Request, ctx: Ctx) {
   const now = Date.now();
   const item: Item = {
     id: randomUUID(),
-    type: body.type,
-    x: clamp01(body.x),
-    y: clamp01(body.y),
+    type: def.type,
+    pos,
+    surface,
     by: me,
     note: cleanNote(body.note),
     createdAt: now,

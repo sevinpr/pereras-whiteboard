@@ -1,10 +1,13 @@
+export type Surface = "tree" | "ground";
+
+export type Vec3 = [number, number, number];
+
 export type Item = {
   id: string;
   type: string;
-  /** 0..1, relative to canvas width */
-  x: number;
-  /** 0..1, relative to canvas height */
-  y: number;
+  /** World position in the 3D scene (already offset off the surface). */
+  pos: Vec3;
+  surface: Surface;
   by: string;
   note: string;
   createdAt: number;

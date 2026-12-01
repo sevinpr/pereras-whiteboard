@@ -1,4 +1,4 @@
-import { INK, type ItemArt, type KindArt } from "./types";
+import { INK, type ItemArt, type KindIcons } from "./types";
 
 const LIGHT_COLOURS = ["#ff5a5a", "#ffd23f", "#4cc9f0", "#7ae582", "#f78cff"];
 
@@ -162,74 +162,7 @@ const present =
     </svg>
   );
 
-// Deterministic snow so server and client render the same thing.
-const SNOW = Array.from({ length: 28 }, (_, i) => ({
-  x: (i * 137.5) % 400,
-  r: 1.5 + ((i * 7) % 4) * 0.7,
-  dur: 7 + ((i * 13) % 9),
-  delay: -((i * 29) % 15),
-}));
-
-const SKY_STARS = Array.from({ length: 18 }, (_, i) => ({
-  x: (i * 211) % 400,
-  y: 12 + ((i * 97) % 150),
-  r: 0.8 + (i % 3) * 0.5,
-}));
-
-function Centrepiece({ lit }: { lit: boolean }) {
-  return (
-    <svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" className="centre">
-      <defs>
-        <linearGradient id="xmas-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0f2240" />
-          <stop offset="1" stopColor="#35598a" />
-        </linearGradient>
-        <radialGradient id="xmas-warm" cx="0.5" cy="0.6" r="0.6">
-          <stop offset="0" stopColor="#ffd27a" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#ffd27a" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width="400" height="500" fill="url(#xmas-sky)" />
-      {SKY_STARS.map((s, i) => (
-        <circle key={i} cx={s.x} cy={s.y} r={s.r} fill="#fff8d6" opacity=".8" />
-      ))}
-      <g filter="url(#rough)">
-        <circle cx="330" cy="70" r="30" fill="#fff4c2" stroke={INK} strokeWidth="3" />
-        <circle cx="342" cy="62" r="26" fill="#1a3157" />
-      </g>
-      {lit && <rect width="400" height="500" fill="url(#xmas-warm)" />}
-      <g filter="url(#rough)" strokeLinejoin="round">
-        {/* ground */}
-        <path d="M0 430 Q 100 410 200 428 T 400 422 L 400 500 L 0 500Z" fill="#f4f9ff" stroke={INK} strokeWidth="4" />
-        {/* trunk */}
-        <rect x="178" y="392" width="44" height="50" rx="4" fill="#7a4a24" stroke={INK} strokeWidth="4" />
-        {/* tiers, bottom to top */}
-        <path d="M200 200 L338 412 Q 304 428 269 412 Q 235 428 200 412 Q 166 428 131 412 Q 97 428 62 412Z" fill="#256b3f" stroke={INK} strokeWidth="4.5" />
-        <path d="M200 130 L306 300 Q 280 314 253 300 Q 227 314 200 300 Q 173 314 147 300 Q 120 314 94 300Z" fill="#2e7d4a" stroke={INK} strokeWidth="4.5" />
-        <path d="M200 64 L270 198 Q 247 211 223 198 Q 200 211 177 198 Q 153 211 130 198Z" fill="#378f56" stroke={INK} strokeWidth="4.5" />
-        {/* snow on branches */}
-        <path d="M200 66 L214 92 Q 200 100 186 92Z" fill="#f4f9ff" stroke={INK} strokeWidth="3" />
-        <path d="M110 288 q14 -8 30 2 M262 292 q16 -10 30 0 M80 400 q16 -8 34 2 M284 404 q18 -10 36 0" stroke="#f4f9ff" strokeWidth="6" fill="none" strokeLinecap="round" />
-      </g>
-      <g className="snowfall">
-        {SNOW.map((s, i) => (
-          <circle
-            key={i}
-            cx={s.x}
-            cy={-10}
-            r={s.r}
-            fill="#fff"
-            opacity=".85"
-            style={{ animationDuration: `${s.dur}s`, animationDelay: `${s.delay}s` }}
-          />
-        ))}
-      </g>
-    </svg>
-  );
-}
-
-export const christmasArt: KindArt = {
-  Centrepiece,
+export const christmasIcons: KindIcons = {
   theme: { bg: "#e9f1f7", panel: "#fffdf7", accent: "#c92a2a", accentInk: "#fff" },
   items: {
     "bauble-red": bauble("#e03131", "#ffc9c9"),

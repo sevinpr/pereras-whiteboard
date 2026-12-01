@@ -4,11 +4,13 @@
 // A "scene" is one dated instance of a kind. To do Christmas again next year, add one
 // line to SCENES with kind "christmas" and a new id — the art is reused, items start fresh.
 
+import type { Surface } from "./types";
+
 export type ItemDef = {
   type: string;
   label: string;
-  /** Rendered width as % of canvas width */
-  size: number;
+  /** Where it can be placed. */
+  surfaces: Surface[];
 };
 
 export type KindDef = {
@@ -28,22 +30,22 @@ export type SceneDef = {
 
 export const KINDS = {
   christmas: {
-    hint: "the tree",
+    hint: "the tree or the snow",
     toggle: { off: "Lights on", on: "Lights off" },
     items: [
-      { type: "bauble-red", label: "Red bauble", size: 9 },
-      { type: "bauble-gold", label: "Gold bauble", size: 9 },
-      { type: "bauble-blue", label: "Blue bauble", size: 9 },
-      { type: "bauble-silver", label: "Silver bauble", size: 9 },
-      { type: "light", label: "Fairy light", size: 6 },
-      { type: "star", label: "Star", size: 15 },
-      { type: "tinsel", label: "Tinsel", size: 24 },
-      { type: "candy-cane", label: "Candy cane", size: 9 },
-      { type: "bell", label: "Bell", size: 9 },
-      { type: "gingerbread", label: "Gingerbread", size: 11 },
-      { type: "snowflake", label: "Snowflake", size: 8 },
-      { type: "present-red", label: "Red present", size: 16 },
-      { type: "present-green", label: "Green present", size: 16 },
+      { type: "bauble-red", label: "Red bauble", surfaces: ["tree"] },
+      { type: "bauble-gold", label: "Gold bauble", surfaces: ["tree"] },
+      { type: "bauble-blue", label: "Blue bauble", surfaces: ["tree"] },
+      { type: "bauble-silver", label: "Silver bauble", surfaces: ["tree"] },
+      { type: "light", label: "Fairy light", surfaces: ["tree"] },
+      { type: "star", label: "Star", surfaces: ["tree"] },
+      { type: "tinsel", label: "Tinsel", surfaces: ["tree"] },
+      { type: "candy-cane", label: "Candy cane", surfaces: ["tree"] },
+      { type: "bell", label: "Bell", surfaces: ["tree"] },
+      { type: "gingerbread", label: "Gingerbread", surfaces: ["tree", "ground"] },
+      { type: "snowflake", label: "Snowflake", surfaces: ["tree", "ground"] },
+      { type: "present-red", label: "Red present", surfaces: ["ground"] },
+      { type: "present-green", label: "Green present", surfaces: ["ground"] },
     ],
   },
 } satisfies Record<string, KindDef>;
