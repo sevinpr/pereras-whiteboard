@@ -5,7 +5,7 @@ export const COOKIE = "pw_session";
 export const COOKIE_MAX_AGE = 60 * 60 * 24 * 400; // browsers cap at 400 days
 
 export function players(): string[] {
-  return (process.env.PLAYERS ?? "Pasindu,Friend")
+  return (process.env.PLAYERS ?? "John,Friend")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);

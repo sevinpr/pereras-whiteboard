@@ -15,7 +15,7 @@ When a new season is added, the old one is kept read-only under **Past seasons**
 3. **Environment variables** (*Settings → Environment Variables*):
    - `ROOM_PASSCODE`: the passcode you'll both use
    - `SESSION_SECRET`: output of `openssl rand -base64 32`
-   - `PLAYERS`: `Pasindu,<friend's name>`
+   - `PLAYERS`: `John,<friend's name>`
 4. **Redeploy** so the variables take effect, then send your friend the URL and passcode.
 
 ## Run locally
